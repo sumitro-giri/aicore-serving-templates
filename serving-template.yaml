@@ -1,0 +1,57 @@
+# SAP AI Core ServingTemplate for the spend-forecast ARIMA demo.
+#
+# How the model gets into the container at /mnt/models:
+#   1. The `inputs.artifacts` block declares an artifact named
+#      "spendforecastmodel" that the deployment will bind at runtime.
+#   2. The container env var STORAGE_URI is templated with that artifact's
+#      resolved object-store URL ({{inputs.artifacts.spendforecastmodel}}).
+#   3. KServe's storage-initializer (an init container that AI Core
+#      injects automatically) sees STORAGE_URI, downloads the blob
+#      contents from the object store, and writes them into a shared
+#      emptyDir volume that gets mounted at /mnt/models in the
+#      predictor container BEFORE uvicorn starts.
+#
+# This is the standard SAP AI Core / KServe pattern. You don't write
+# volumeMounts yourself — the platform synthesizes them.
+#
+# The link from STORAGE_URI to the actual Azure container is made by
+# the object-store secret named "default-object-store" that already
+# exists in the AI Core resource group "default".
+
+apiVersion: ai.sap.com/v1alpha1
+kind: ServingTemplate
+metadata:
+  name: spend-forecast-serving
+  annotations:
+    scenarios.ai.sap.com/description: "Spend forecasting ARIMA demo"
+    scenarios.ai.sap.com/name: "spend-forecast"
+    executables.ai.sap.com/description: "ARIMA spend forecast serving"
+    executables.ai.sap.com/name: "spend-forecast-serving"
+    artifacts.ai.sap.com/spendforecastmodel.kind: "model"
+  labels:
+    scenarios.ai.sap.com/id: "spend-forecast"
+    ai.sap.com/version: "1.0.0"
+spec:
+  inputs:
+    artifacts:
+      - name: spendforecastmodel
+  template:
+    apiVersion: serving.kserve.io/v1beta1
+    metadata:
+      labels: |
+        ai.sap.com/resourcePlan: starter
+    spec: |
+      predictor:
+        imagePullSecrets:
+          - name: docker-hub-secret
+        minReplicas: 1
+        maxReplicas: 1
+        containers:
+          - name: kserve-container
+            image: ortimusirig/spend-forecast-serving:v1
+            ports:
+              - containerPort: 9001
+                protocol: TCP
+            env:
+              - name: STORAGE_URI
+                value: "{{inputs.artifacts.spendforecastmodel}}"
